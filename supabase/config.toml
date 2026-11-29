@@ -1,0 +1,6 @@
+[functions.ingestao-leitura]
+verify_jwt = false
+
+[functions.configuracao-dispositivo]
+verify_jwt = false
+
