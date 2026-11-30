@@ -29,6 +29,38 @@ export async function listarLeituras(coletorId: string) {
   return (data ?? []).reverse();
 }
 
+export async function listarComandosColetor(coletorId: string) {
+  const { error: erroExpiracao } = await cliente().rpc("expirar_comandos_sinalizacao", {
+    p_coletor_id: coletorId,
+  });
+  verificarErro(erroExpiracao);
+  const { data, error } = await cliente()
+    .from("comandos")
+    .select("id, comando, parametros, status, retorno, criado_em, expira_em, respondido_em")
+    .eq("coletor_id", coletorId)
+    .order("criado_em", { ascending: false })
+    .limit(10);
+  verificarErro(error);
+  return data ?? [];
+}
+
+export async function solicitarComandoSinalizacao(coletorId: string, comando: "acionar" | "silenciar") {
+  const { data, error } = await cliente().rpc("solicitar_comando_sinalizacao", {
+    p_coletor_id: coletorId,
+    p_comando: comando,
+    p_duracao_s: comando === "acionar" ? 5 : 0,
+  });
+  verificarErro(error);
+  return data as string;
+}
+
+export async function cancelarComandoSinalizacao(comandoId: string) {
+  const { error } = await cliente().rpc("cancelar_comando_sinalizacao", {
+    p_comando_id: comandoId,
+  });
+  verificarErro(error);
+}
+
 export async function listarHistorico(filtro = "") {
   let consulta = cliente()
     .from("leituras")

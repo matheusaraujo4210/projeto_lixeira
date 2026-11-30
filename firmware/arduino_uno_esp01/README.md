@@ -1,4 +1,4 @@
-# Arduino Uno + ESP-01 (ESP-AT) + HC-SR04
+# Arduino Uno + ESP-01/ESP8266 (ESP-AT) + HC-SR04
 
 Sketch inicial para enviar distância em centímetros ao servidor Railway em `POST /api/leituras`. O exemplo assume sensor ultrassônico HC-SR04. Se seu sensor for outro, altere `measureDistance()` no arquivo `.ino`.
 
@@ -7,7 +7,7 @@ Sketch inicial para enviar distância em centímetros ao servidor Railway em `PO
 - O ESP-01 trabalha em **3,3 V** e os pinos não são tolerantes a 5 V. Não alimente o ESP-01 pelo pino 3,3 V do Uno: ele não fornece corrente suficiente. Use uma fonte/regulador 3,3 V estável capaz de fornecer pelo menos 500 mA, com GND comum.
 - Uno D3 (TX) para ESP RX precisa de conversor de nível ou divisor resistivo. ESP TX para Uno D2 (RX) pode ser ligado diretamente.
 - ESP-01: VCC e CH_PD/EN em 3,3 V; GND em GND. Deixe GPIO0 e GPIO2 em nível alto para inicialização normal. Não conecte o HC-SR04 ao ESP-01.
-- HC-SR04: VCC em 5 V, GND comum, TRIG em Uno D7, ECHO em Uno D6.
+- HC-SR04: VCC em 5 V, GND comum, TRIG em Uno D9, ECHO em Uno D10.
 - Este sketch requer firmware **ESP-AT** instalado no ESP-01 e UART configurada para **9600 baud**. Se o seu módulo estiver com firmware diferente, comandos AT poderão não funcionar.
 
 ## 2. Configurar o sketch
@@ -41,9 +41,19 @@ Leitura aceita pelo servidor (HTTP 204).
 
 O sketch persiste a sequência em um pequeno anel da EEPROM; uma leitura sem eco é enviada como `qualidade: invalida`. Verifique no app se a leitura apareceu e se o coletor está associado ao mesmo dispositivo e sensor.
 
+## Estado do código de firmware
+
+O sketch que está no repositório ainda é de teste local: usa TCP/HTTP para um endereço local na porta 3000. Ele não está pronto para enviar credenciais ao domínio público do Railway e não implementa leitura de dois sensores, filtragem de várias amostras, atuadores, polling de comandos ou confirmações. Não troque apenas o endereço local pelo domínio Railway: isso não converte HTTP em HTTPS.
+
+O servidor e o app já têm o contrato de comandos preparado. Depois que o ESP‑AT e o TLS estiverem configurados, o firmware deverá consultar `GET /api/comandos/pendentes?device_id=...`, validar se o comando corresponde ao coletor/sensor e se ainda não expirou, executar a ação com duração segura e confirmar em `POST /api/comandos/{id}/confirmacao`. A resposta autenticada é limitada ao dispositivo pelo token.
+
+O app considera um comando válido por dois minutos. `acionar` recebe `parametros.duracao_s` entre 1 e 30; `silenciar` vem sem parâmetros. As confirmações válidas são `executado` e `falhou`, com texto curto em `retorno`.
+
+Para a conexão pública, o ESP‑01 precisa usar SSL e validar uma CA confiável. A instalação do certificado depende do firmware ESP‑AT presente no módulo; descubra a versão com `AT+GMR` antes de preparar esse passo. Não envie `x-device-token` por HTTP simples na internet.
+
 ## TLS e segurança
 
-O ESP-AT oferece TLS, mas este sketch usa `AT+CIPSSLCCONF=0,0,0,0`: os dados são cifrados, porém o módulo **não valida o certificado do servidor**. Isso serve apenas para protótipo em rede controlada. Não use a chave do dispositivo nem dados reais até configurar validação de certificado CA compatível com a versão do ESP-AT instalada. A configuração para validação depende do firmware e dos certificados/cadeia do domínio Railway; não há um certificado universal que possa ser embutido sem conhecer esse domínio.
+O ESP-AT pode oferecer TLS, mas a versão e a validação de certificado ainda precisam ser configuradas para este módulo antes da conexão Railway. O sketch local atual usa TCP sem TLS; limite esse uso à rede local de teste e não use nele uma chave real de dispositivo.
 
 ## Diagnóstico rápido
 

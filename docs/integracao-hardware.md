@@ -1,12 +1,12 @@
 # Integração do hardware
 
-O contrato HTTP abaixo é independente do modelo da placa. Para Arduino Uno com ESP-01 usando firmware ESP-AT e sensor HC-SR04, consulte o sketch e as instruções em [firmware/arduino_uno_esp01](../firmware/arduino_uno_esp01/README.md).
+O contrato HTTP abaixo é independente do modelo da placa. O protótipo atual está planejado como Arduino Uno + ESP-01 (chip ESP8266) com firmware ESP-AT. O sketch ainda não implementa o polling de comandos nem a confirmação física; este documento define o contrato que deverá seguir.
 
 ## Limite desta etapa
 
 A placa publica medições pela rede Wi-Fi. A função de ingestão não devolve conteúdo de aplicação: uma leitura aceita recebe HTTP 204 sem corpo. As telas do app não enviam acionamentos de LEDs, buzzer ou outros atuadores.
 
-A edição da altura útil e dos limites fica no banco com uma versão crescente. Quando o firmware estiver pronto, o ESP32 pode consultar os parâmetros por HTTP GET ao iniciar, ao reconectar e periodicamente. Esta é uma consulta iniciada pelo dispositivo, não uma conexão iniciada pelo app. A placa deve guardar a última versão aplicada. Até o firmware consultar e interpretar essa rota, salvar o valor no app não altera fisicamente o sensor.
+A edição da altura útil e dos limites fica no banco com uma versão crescente. O dispositivo deve consultar os parâmetros ao iniciar, ao reconectar e periodicamente, guardando a última versão aplicada. Até o firmware consultar e interpretar essa rota, salvar o valor no app não altera fisicamente o sensor.
 
 ## Credencial por dispositivo
 
@@ -45,9 +45,8 @@ Os nomes acima são campos para substituir, não registros de exemplo para inser
 Rota:
 
 ```text
-POST https://<project-ref>.supabase.co/functions/v1/ingestao-leitura
+POST https://<dominio-railway>/api/leituras
 x-device-token: <chave aleatória da placa>
-apikey: <chave publicável do Supabase>
 content-type: application/json
 ```
 
@@ -99,16 +98,66 @@ Respostas HTTP da ingestão:
 Rota consultada pela própria placa:
 
 ```text
-GET https://<project-ref>.supabase.co/functions/v1/configuracao-dispositivo?device_id=<codigo>&sensor=<sensor>
+GET https://<dominio-railway>/api/dispositivos/configuracao?device_id=<codigo>&sensor=<sensor>
 x-device-token: <chave aleatória da placa>
-apikey: <chave publicável do Supabase>
 ```
 
-A resposta contém o código do coletor, código do sensor, versão, altura útil e limites. O firmware deverá aplicar somente uma versão mais nova e usar os valores locais seguros se a consulta falhar. Não existe confirmação de aplicação nesta etapa; para registrar isso, seria preciso combinar com a equipe um evento de confirmação enviado pela placa.
+A resposta contém o código do coletor, código do sensor, versão, altura útil e limites. O firmware deverá aplicar somente uma versão mais nova e usar os valores locais seguros se a consulta falhar.
+
+## Eventos do dispositivo
+
+```text
+POST https://<dominio-railway>/api/eventos
+x-device-token: <chave aleatória da placa>
+content-type: application/json
+```
+
+Payload:
+
+```json
+{
+  "device_id": "E5-RESIDUOS",
+  "sensor": "sensor_1",
+  "tipo": "sensor_obstruido",
+  "sequencia": 103,
+  "dados": { "detalhe": "Sem eco válido" }
+}
+```
+
+Tipos aceitos: `sensor_obstruido`, `sensor_normal`, `botao_coleta`, `wifi_reconectado`, `reinicio`, `atuador_acionado` e `atuador_falhou`. `sensor` é opcional para eventos gerais da placa. Envie sequência monotônica por tipo para que reenvios sejam idempotentes.
+
+## Receber comandos de sinalização
+
+O app grava o comando na tabela `comandos`. O dispositivo deve consultar a fila por HTTPS, usando o token próprio da placa:
+
+```text
+GET https://<dominio-railway>/api/comandos/pendentes?device_id=<codigo>
+x-device-token: <chave aleatória da placa>
+```
+
+A resposta é `{ "comandos": [...] }`. Cada item identifica `id`, `coletor_codigo`, `sensor`, `comando` e `parametros`. Os comandos disponíveis são `acionar` (com `duracao_s` de 1 a 30 segundos) e `silenciar`. A validade é de dois minutos; comandos expirados deixam de ser entregues.
+
+Após executar ou falhar, a placa envia:
+
+```text
+POST https://<dominio-railway>/api/comandos/<id>/confirmacao
+x-device-token: <chave aleatória da placa>
+content-type: application/json
+```
+
+```json
+{
+  "device_id": "E5-RESIDUOS",
+  "status": "executado",
+  "retorno": "Sinal ativado por 5 segundos."
+}
+```
+
+Use `status` `falhou` quando não conseguir executar e descreva o motivo em `retorno`. O app exibe o status e o retorno. A API garante que a placa só consulte comandos do dispositivo autenticado.
 
 ## Estados e alertas
 
 O app consulta a visão `estado_atual_coletores`. Um coletor sem leituras ou sem atualização dentro do prazo configurado aparece como offline, nunca como vazio. As leituras inválidas e obstruídas ficam sem percentual. O gatilho do banco mantém no máximo um alerta aberto do mesmo tipo por coletor e o resolve quando uma nova leitura indica que a condição deixou de existir.
 
-O ciclo de calibração, filtragem de ruído e segurança elétrica continua no firmware e precisa acompanhar o circuito real. O app recebe o valor enviado; não substitui a calibração física nem valida o protótipo.
+O ciclo de calibração, filtragem de ruído e segurança elétrica continua no firmware e precisa acompanhar o circuito real. A leitura enviada deve ser filtrada a partir de várias amostras. O app recebe o valor enviado; não substitui a calibração física nem valida o protótipo.
 

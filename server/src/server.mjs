@@ -150,6 +150,48 @@ async function ingestao(req, res, consultarBanco) {
   return semCorpo(res, 204);
 }
 
+async function registrarEvento(req, res, consultarBanco) {
+  let payload;
+  try {
+    payload = await lerJson(req);
+  } catch (error) {
+    return semCorpo(res, error.status || 400);
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return semCorpo(res, 400);
+
+  const { device_id: codigoDispositivo, sensor, tipo, sequencia } = payload;
+  const tiposPermitidos = ["sensor_obstruido", "sensor_normal", "botao_coleta", "wifi_reconectado", "reinicio", "atuador_acionado", "atuador_falhou"];
+  const dados = payload.dados ?? {};
+  if (typeof codigoDispositivo !== "string" || !tiposPermitidos.includes(tipo) ||
+      !Number.isSafeInteger(sequencia) || sequencia < 0 ||
+      (sensor != null && (typeof sensor !== "string" || !sensor.trim())) ||
+      !dados || typeof dados !== "object" || Array.isArray(dados)) return semCorpo(res, 400);
+
+  const dispositivo = await autenticarDispositivo(req, codigoDispositivo, consultarBanco);
+  if (!dispositivo) return semCorpo(res, 401);
+
+  let coletorId = null;
+  if (sensor) {
+    const coletor = await obterColetor(dispositivo.id, sensor, consultarBanco);
+    if (!coletor) return semCorpo(res, 404);
+    coletorId = coletor.id;
+  }
+
+  const qs = new URLSearchParams({ on_conflict: "dispositivo_id,tipo,sequencia" });
+  await consultarBanco(`eventos?${qs}`, {
+    method: "POST",
+    headers: { prefer: "resolution=ignore-duplicates,return=minimal" },
+    body: JSON.stringify({
+      dispositivo_id: dispositivo.id,
+      coletor_id: coletorId,
+      tipo,
+      sequencia,
+      dados,
+    }),
+  });
+  return semCorpo(res, 204);
+}
+
 async function configuracao(req, res, url, consultarBanco) {
   const deviceId = url.searchParams.get("device_id");
   const sensor = url.searchParams.get("sensor");
@@ -168,13 +210,117 @@ async function configuracao(req, res, url, consultarBanco) {
   });
 }
 
+async function comandosPendentes(req, res, url, consultarBanco) {
+  const codigoDispositivo = url.searchParams.get("device_id");
+  const dispositivo = await autenticarDispositivo(req, codigoDispositivo, consultarBanco);
+  if (!dispositivo) return semCorpo(res, 401);
+
+  const agora = new Date().toISOString();
+  const expirados = new URLSearchParams({
+    dispositivo_id: `eq.${dispositivo.id}`,
+    status: "eq.pendente",
+    expira_em: `lt.${agora}`,
+  });
+  await consultarBanco(`comandos?${expirados}`, {
+    method: "PATCH",
+    headers: { prefer: "return=minimal" },
+    body: JSON.stringify({ status: "expirado", retorno: "Prazo de execução expirou.", respondido_em: agora }),
+  });
+
+  const filtros = new URLSearchParams({
+    select: "id,coletor_id,comando,parametros,criado_em,expira_em,coletor:coletores(codigo,sensor_codigo)",
+    dispositivo_id: `eq.${dispositivo.id}`,
+    status: "eq.pendente",
+    expira_em: `gt.${agora}`,
+    order: "criado_em.asc",
+    limit: "10",
+  });
+  const lista = await (await consultarBanco(`comandos?${filtros}`)).json();
+  return json(res, 200, {
+    comandos: lista.map((item) => ({
+      id: item.id,
+      coletor_id: item.coletor_id,
+      coletor_codigo: item.coletor?.codigo ?? null,
+      sensor: item.coletor?.sensor_codigo ?? null,
+      comando: item.comando,
+      parametros: item.parametros,
+      criado_em: item.criado_em,
+      expira_em: item.expira_em,
+    })),
+  });
+}
+
+async function confirmarComando(req, res, id, consultarBanco) {
+  let payload;
+  try {
+    payload = await lerJson(req);
+  } catch (error) {
+    return semCorpo(res, error.status || 400);
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return semCorpo(res, 400);
+
+  const codigoDispositivo = payload.device_id;
+  const status = payload.status;
+  const retorno = payload.retorno;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) ||
+      !["executado", "falhou"].includes(status) ||
+      (retorno != null && typeof retorno !== "string")) return semCorpo(res, 400);
+
+  const dispositivo = await autenticarDispositivo(req, codigoDispositivo, consultarBanco);
+  if (!dispositivo) return semCorpo(res, 401);
+
+  const filtro = new URLSearchParams({
+    select: "id,status,expira_em",
+    id: `eq.${id}`,
+    dispositivo_id: `eq.${dispositivo.id}`,
+    limit: "1",
+  });
+  const comando = (await (await consultarBanco(`comandos?${filtro}`)).json())[0];
+  if (!comando) return semCorpo(res, 404);
+
+  if (comando.status === status) return semCorpo(res, 204); // confirmação repetida é idempotente
+  if (comando.status !== "pendente") return semCorpo(res, 409);
+
+  const agora = new Date().toISOString();
+  if (new Date(comando.expira_em).getTime() <= Date.now()) {
+    const expirarFiltro = new URLSearchParams({ id: `eq.${id}`, dispositivo_id: `eq.${dispositivo.id}`, status: "eq.pendente" });
+    await consultarBanco(`comandos?${expirarFiltro}`, {
+      method: "PATCH",
+      headers: { prefer: "return=minimal" },
+      body: JSON.stringify({ status: "expirado", retorno: "Prazo de execução expirou.", respondido_em: agora }),
+    });
+    return semCorpo(res, 409);
+  }
+
+  const atualizarFiltro = new URLSearchParams({
+    id: `eq.${id}`,
+    dispositivo_id: `eq.${dispositivo.id}`,
+    status: "eq.pendente",
+    expira_em: `gt.${agora}`,
+  });
+  const atualizados = await (await consultarBanco(`comandos?${atualizarFiltro}`, {
+    method: "PATCH",
+    headers: { prefer: "return=representation" },
+    body: JSON.stringify({
+      status,
+      retorno: typeof retorno === "string" ? retorno.trim().slice(0, 240) || null : null,
+      respondido_em: agora,
+    }),
+  })).json();
+  return semCorpo(res, atualizados.length ? 204 : 409);
+}
+
 export function criarManipulador(consultarBanco = banco) {
   return async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
     try {
       if (req.method === "GET" && url.pathname === "/health") return json(res, 200, { status: "ok" });
       if (req.method === "POST" && url.pathname === "/api/leituras") return await ingestao(req, res, consultarBanco);
+      if (req.method === "POST" && url.pathname === "/api/eventos") return await registrarEvento(req, res, consultarBanco);
       if (req.method === "GET" && url.pathname === "/api/dispositivos/configuracao") return await configuracao(req, res, url, consultarBanco);
+      if (req.method === "GET" && url.pathname === "/api/comandos/pendentes") return await comandosPendentes(req, res, url, consultarBanco);
+      const confirmacao = url.pathname.match(/^\/api\/comandos\/([^/]+)\/confirmacao$/);
+      if (req.method === "POST" && confirmacao) return await confirmarComando(req, res, confirmacao[1], consultarBanco);
       return semCorpo(res, 404);
     } catch (error) {
       console.error(error);

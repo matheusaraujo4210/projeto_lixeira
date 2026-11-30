@@ -174,6 +174,9 @@ export function CollectionsScreen({ navigation, route }) {
             <Txt style={{ fontSize: 13 }}>{tarefa.responsavel || "Sem responsável"}</Txt>
             <Txt style={styles.smallMuted}>{new Date(tarefa.criada_em).toLocaleString()}</Txt>
           </View>
+          {tarefa.status === "em_andamento" && <Txt style={[styles.smallMuted, { marginTop: 8 }]}>
+            Nível ao iniciar: {tarefa.percentual_inicio == null ? "sem leitura" : tarefa.percentual_inicio + "%"} · atual: {tarefa.coletores?.percentual_atual == null ? "sem leitura" : tarefa.coletores.percentual_atual + "%"}. Uma nova leitura menor que o nível inicial é necessária para concluir.
+          </Txt>}
           {!!tarefa.criador?.nome && <Txt style={styles.smallMuted}>Solicitada por {tarefa.criador.nome}</Txt>}
           {!!tarefa.iniciada_em && <Txt style={styles.smallMuted}>Iniciada {new Date(tarefa.iniciada_em).toLocaleString()}{tarefa.executor_inicio?.nome ? " · " + tarefa.executor_inicio.nome : ""}</Txt>}
           {!!tarefa.concluida_em && <Txt style={styles.smallMuted}>Concluída {new Date(tarefa.concluida_em).toLocaleString()}{tarefa.executor_fim?.nome ? " · " + tarefa.executor_fim.nome : ""}</Txt>}
