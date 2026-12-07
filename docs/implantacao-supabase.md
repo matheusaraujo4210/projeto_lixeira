@@ -1,17 +1,8 @@
-# Configuração do Supabase para lixeiras simuladas
+# Configuração do Supabase para a simulação
 
-1. No Supabase Dashboard, abra **SQL Editor**, cole e execute o conteúdo de `supabase/migrations/202612060001_lixeiras_simuladas.sql`.
-2. Em **Authentication → URL Configuration → Redirect URLs**, permita `e5residuos://redefinir-senha`.
-3. Confirme o envio de emails em **Authentication → Providers → Email**. O usuário deve confirmar o email quando a confirmação estiver habilitada.
-4. Crie/edite o `.env.local` na raiz com a URL do projeto e a chave publicável (publishable/anon):
+1. Configure `EXPO_PUBLIC_SUPABASE_URL` e `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` em `.env.local`.
+2. No SQL Editor do projeto Supabase, execute uma vez `supabase/migrations/202612070001_simulacao_computador.sql`.
+3. Crie ou use uma conta em Supabase Auth.
+4. Reinicie o Expo depois de alterar variáveis de ambiente.
 
-```env
-EXPO_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
-EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable-key>
-```
-
-Use somente a chave publicável no aplicativo. Nunca coloque `service_role` no app ou em variáveis `EXPO_PUBLIC_*`.
-
-Após alterar a configuração nativa `scheme`, gere um novo development build ou reinstale o app para registrar o deep link. No Expo Go, a recuperação via esquema próprio pode exigir um build de desenvolvimento.
-
-As tabelas novas são `profiles`, `lixeiras` e `solicitacoes_coleta`. O perfil sincroniza o email do Supabase Auth; cada lixeira pertence à conta autenticada e as políticas RLS limitam acesso à própria conta. Os dados de nível são simulados e atualizados manualmente pela ação de +25%.
+A migração cria tabelas separadas para a simulação (`lixeiras_simuladas` e `solicitacoes_coleta_simuladas`) e ativa RLS para cada conta. Ela preserva a estrutura antiga do protótipo de hardware. A chave `service_role` não deve ser usada no navegador.

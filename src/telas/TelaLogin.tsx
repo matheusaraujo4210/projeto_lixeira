@@ -112,7 +112,7 @@ export function LoginScreen() {
           <MaterialCommunityIcons name="recycle" size={36} color={C.white} />
         </View>
         <Txt style={styles.brandTitle}>E5 Resíduos</Txt>
-        <Txt style={styles.brandSubtitle}>Gerenciamento de lixeiras inteligentes</Txt>
+        <Txt style={styles.brandSubtitle}>Simulação de gerenciamento de lixeiras</Txt>
 
         <View style={styles.loginForm}>
           <Field label="Email" icon="mail" value={email} onChangeText={setEmail}
