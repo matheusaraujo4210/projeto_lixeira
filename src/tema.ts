@@ -36,6 +36,12 @@ export const tones = {
   Pendente: [C.red, C.redLight],
   "Em andamento": [C.blue, C.blueLight],
   Concluída: [C.green, C.greenLight],
+  Solicitada: [C.amber, C.amberLight],
+  Cancelada: [C.gray, C.grayLight],
+  Vazia: [C.green, C.greenLight],
+  "Parcialmente cheia": [C.blue, C.blueLight],
+  "Próxima da capacidade": [C.amber, C.amberLight],
+  Cheia: [C.red, C.redLight],
   Online: [C.green, C.greenLight],
 };
 
