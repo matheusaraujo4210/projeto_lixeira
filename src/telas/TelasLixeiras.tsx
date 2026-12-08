@@ -129,6 +129,7 @@ export function PainelScreen({ navigation }: { navigation: { navigate: (tela: st
 
 export function LixeirasScreen() {
   const [lixeiras, setLixeiras] = useState<Lixeira[]>([]);
+  const [usuarioId, setUsuarioId] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [atualizandoId, setAtualizandoId] = useState("");
@@ -139,7 +140,13 @@ export function LixeirasScreen() {
     setCarregando(true);
     setErro("");
     try {
-      setLixeiras(await listarLixeiras());
+      const [lista, resultadoUsuario] = await Promise.all([
+        listarLixeiras(),
+        supabase!.auth.getUser(),
+      ]);
+      if (resultadoUsuario.error) throw resultadoUsuario.error;
+      setLixeiras(lista);
+      setUsuarioId(resultadoUsuario.data.user?.id ?? "");
     } catch (problema) {
       setErro(erroTexto(problema));
     } finally {
@@ -193,15 +200,13 @@ export function LixeirasScreen() {
   }
 
   function remover(lixeira: Lixeira) {
-    confirmar("Excluir lixeira?", `A lixeira ${lixeira.nome} e o histórico de solicitações relacionado serão removidos.`, () => {
-      void (async () => {
-        try {
-          await excluirLixeira(lixeira.id);
-          await carregar();
-        } catch (problema) {
-          setErro(erroTexto(problema));
-        }
-      })();
+    confirmar("Excluir lixeira?", `A lixeira ${lixeira.nome} e o histórico de solicitações relacionado serão removidos.`, async () => {
+      try {
+        await excluirLixeira(lixeira.id);
+        await carregar();
+      } catch (problema) {
+        setErro(erroTexto(problema));
+      }
     });
   }
 
@@ -245,7 +250,7 @@ export function LixeirasScreen() {
       )}
 
       {!!erro && <Txt style={{ color: C.red, marginVertical: 10 }}>{erro}</Txt>}
-      <RequestState loading={carregando} error={lixeiras.length ? "" : erro} empty={!carregando && !erro && !lixeiras.length ? "As lixeiras que você cadastrar ficarão salvas na sua conta." : ""} retry={carregar} />
+      <RequestState loading={carregando} error={lixeiras.length ? "" : erro} empty={!carregando && !erro && !lixeiras.length ? "As lixeiras cadastradas aparecerão aqui para todas as contas." : ""} retry={carregar} />
 
       {lixeiras.map((lixeira) => (
         <Card key={lixeira.id}>
@@ -257,28 +262,29 @@ export function LixeirasScreen() {
             <Badge label={situacaoNivel(lixeira.nivel_preenchimento)} />
           </View>
           <Txt style={[styles.muted, { marginTop: 8 }]}>{lixeira.endereco}{lixeira.ponto_referencia ? ` · ${lixeira.ponto_referencia}` : ""}</Txt>
+          <Txt style={styles.smallMuted}>Cadastrada por {lixeira.responsavel_email}</Txt>
           <Progress level={lixeira.nivel_preenchimento} color={lixeira.nivel_preenchimento >= 90 ? C.red : C.green} />
           <View style={styles.rowBetween}>
             <Txt style={styles.smallMuted}>{lixeira.nivel_preenchimento}% · simulado</Txt>
             <Txt style={styles.smallMuted}>Atualizado {new Date(lixeira.ultima_atualizacao).toLocaleString()}</Txt>
           </View>
           <View style={[styles.filterRow, { marginTop: 12, flexWrap: "wrap" }]}>
-            <Button title="−25%" outline disabled={atualizandoId === lixeira.id || lixeira.nivel_preenchimento === 0} onPress={() => void mudarNivel(lixeira, -25)} />
-            <Button title={atualizandoId === lixeira.id ? "Salvando…" : "+25%"} outline disabled={atualizandoId === lixeira.id || lixeira.nivel_preenchimento === 100} onPress={() => void mudarNivel(lixeira, 25)} />
-            <Button title="Editar" outline onPress={() => editar(lixeira)} />
-            <Button title="Solicitar coleta" onPress={() => confirmar("Solicitar coleta", `Criar uma solicitação simulada para ${lixeira.nome}?`, () => {
-              void (async () => {
-                try {
-                  await solicitarColeta(lixeira.id);
-                  Alert.alert("Coleta solicitada com sucesso!");
-                } catch (problema) {
-                  setErro(erroTexto(problema));
-                }
-              })();
+            {usuarioId === lixeira.responsavel_id && <Button title="−25%" outline disabled={atualizandoId === lixeira.id || lixeira.nivel_preenchimento === 0} onPress={() => void mudarNivel(lixeira, -25)} />}
+            {usuarioId === lixeira.responsavel_id && <Button title={atualizandoId === lixeira.id ? "Salvando…" : "+25%"} outline disabled={atualizandoId === lixeira.id || lixeira.nivel_preenchimento === 100} onPress={() => void mudarNivel(lixeira, 25)} />}
+            {usuarioId === lixeira.responsavel_id && <Button title="Editar" outline onPress={() => editar(lixeira)} />}
+            <Button title="Solicitar coleta" onPress={() => confirmar("Solicitar coleta", `Criar uma solicitação simulada para ${lixeira.nome}?`, async () => {
+              try {
+                await solicitarColeta(lixeira.id);
+                Alert.alert("Coleta solicitada com sucesso!");
+              } catch (problema) {
+                setErro(erroTexto(problema));
+              }
             })} />
-            <Pressable accessibilityRole="button" accessibilityLabel={`Excluir ${lixeira.nome}`} onPress={() => remover(lixeira)} style={{ padding: 12 }}>
-              <Feather name="trash-2" color={C.red} size={18} />
-            </Pressable>
+            {usuarioId === lixeira.responsavel_id && (
+              <Pressable accessibilityRole="button" accessibilityLabel={`Excluir ${lixeira.nome}`} onPress={() => remover(lixeira)} style={{ padding: 12 }}>
+                <Feather name="trash-2" color={C.red} size={18} />
+              </Pressable>
+            )}
           </View>
         </Card>
       ))}
@@ -369,6 +375,7 @@ export function ColetasScreen() {
 
 export function PerfilScreen() {
   const [email, setEmail] = useState("");
+  const [usuarioId, setUsuarioId] = useState("");
   const [lixeiras, setLixeiras] = useState<Lixeira[]>([]);
   const [solicitacoes, setSolicitacoes] = useState<SolicitacaoColeta[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -383,6 +390,7 @@ export function PerfilScreen() {
       ]);
       if (erroUsuario) throw erroUsuario;
       setEmail(user?.email ?? "");
+      setUsuarioId(user?.id ?? "");
       setLixeiras(listaLixeiras);
       setSolicitacoes(listaSolicitacoes);
     } catch (problema) {
@@ -406,15 +414,15 @@ export function PerfilScreen() {
         <Txt style={[styles.cardTitle, { marginTop: 6 }]}>{email}</Txt>
       </Card>
       <Txt style={styles.sectionTitle}>Lixeiras associadas</Txt>
-      {lixeiras.map((lixeira) => (
+      {lixeiras.filter((lixeira) => lixeira.responsavel_id === usuarioId).map((lixeira) => (
         <Card key={lixeira.id}>
           <Txt style={styles.cardTitle}>{lixeira.nome}</Txt>
           <Txt style={styles.smallMuted}>{lixeira.endereco} · {lixeira.nivel_preenchimento}% simulado</Txt>
         </Card>
       ))}
-      {!lixeiras.length && !carregando && <Txt style={styles.muted}>Nenhuma lixeira associada.</Txt>}
+      {!lixeiras.some((lixeira) => lixeira.responsavel_id === usuarioId) && !carregando && <Txt style={styles.muted}>Nenhuma lixeira associada.</Txt>}
       <Txt style={styles.sectionTitle}>Histórico de solicitações</Txt>
-      {solicitacoes.map((item) => (
+      {solicitacoes.filter((item) => item.usuario_id === usuarioId).map((item) => (
         <Card key={item.id}>
           <View style={styles.rowBetween}>
             <Txt style={styles.cardTitle}>{item.lixeira?.nome ?? "Lixeira"}</Txt>
@@ -423,6 +431,7 @@ export function PerfilScreen() {
           <Txt style={styles.smallMuted}>{new Date(item.data_solicitacao).toLocaleString()}</Txt>
         </Card>
       ))}
+      {!solicitacoes.some((item) => item.usuario_id === usuarioId) && !carregando && <Txt style={styles.muted}>Nenhuma solicitação feita por esta conta.</Txt>}
       {!!erro && <Txt style={{ color: C.red }}>{erro}</Txt>}
       {carregando && <RequestState loading error="" empty="" retry={carregar} />}
       <Button title="Sair da conta" outline onPress={() => void sair()} />
